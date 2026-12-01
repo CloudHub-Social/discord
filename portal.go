@@ -1143,6 +1143,24 @@ func (portal *Portal) handleDiscordMessageUpdateWithRefresh(user *User, msg *dis
 		// Existing attachment events also need their replacement metadata updated:
 		// they do not use component-derived IDs, so hashing metadata is not enough.
 		spoilers := componentSpoilers(msg.Components)
+		if componentSnapshotFailed {
+			// The full attachment snapshot is unavailable. Only replace a known
+			// event when the explicit spoiler URL names its exact Discord ID.
+			// Retain the mapping so a later authoritative refresh can restore it.
+			hidden := explicitSpoilerAttachmentIDs(spoilers, msg.ChannelID)
+			for _, part := range existing {
+				if part.SenderID != msg.Author.ID || !hidden[part.AttachmentID] {
+					continue
+				}
+				notice := &ConvertedMessage{Content: &event.MessageEventContent{
+					MsgType: event.MsgNotice, Body: "Discord spoiler attachment",
+				}}
+				prepareAttachmentPresentationEdit(notice, part.MXID, true)
+				if _, err := portal.sendMatrixMessage(intent, event.EventMessage, notice.Content, notice.Extra, 0); err != nil {
+					log.Err(err).Msg("Failed to hide Discord spoiler attachment")
+				}
+			}
+		}
 		for _, att := range msg.Attachments {
 			if componentSnapshotFailed {
 				break

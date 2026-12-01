@@ -331,3 +331,17 @@ func TestComponentRefreshRetriesStaleSnapshot(t *testing.T) {
 		t.Fatal("stale snapshot was not retried")
 	}
 }
+
+func TestExplicitSpoilerAttachmentIDsRequireTrustedExactChannelAndAttachment(t *testing.T) {
+	urls := map[string]bool{
+		"https://cdn.discordapp.com/attachments/12/34/image.png?ex=abc": true,
+		"https://media.discordapp.net/attachments/12/35/name.png":       true,
+		"https://cdn.discordapp.com/attachments/99/36/image.png":        true,
+		"https://elsewhere.invalid/attachments/12/37/image.png":         true,
+		"https://cdn.discordapp.com/attachments/12/38/":                 true,
+		"https://cdn.discordapp.com/attachments/12/nope/image.png":      true,
+		"https://cdn.discordapp.com/attachments/12//file.png":           true,
+		"attachment://name.png":                                         true,
+	}
+	require.Equal(t, map[string]bool{"34": true, "35": true}, explicitSpoilerAttachmentIDs(urls, "12"))
+}

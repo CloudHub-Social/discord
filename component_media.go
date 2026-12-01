@@ -184,6 +184,22 @@ func componentSpoilers(components []discordgo.MessageComponent) map[string]bool 
 	return out
 }
 
+// Match only a spoiler URL that identifies a mapped attachment in this channel.
+func explicitSpoilerAttachmentIDs(spoilers map[string]bool, channelID string) map[string]bool {
+	ids := make(map[string]bool)
+	for raw := range spoilers {
+		if !trustedComponentMediaURL(raw) {
+			continue
+		}
+		u, _ := url.Parse(raw)
+		parts := strings.Split(u.EscapedPath(), "/")
+		if len(parts) == 5 && parts[1] == "attachments" && channelID != "" && parts[2] == channelID && parts[3] != "" && isNumber(parts[3]) && parts[4] != "" {
+			ids[parts[3]] = true
+		}
+	}
+	return ids
+}
+
 func attachmentHasComponentSpoiler(att *discordgo.MessageAttachment, spoilers map[string]bool) bool {
 	if spoilers[att.URL] || spoilers["attachment://"+att.Filename] {
 		return true
