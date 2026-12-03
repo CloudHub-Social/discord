@@ -293,6 +293,21 @@ func (portal *Portal) convertDiscordMessage(ctx context.Context, puppet *Puppet,
 	return portal.convertDiscordMessageWithGallery(ctx, puppet, intent, msg, false)
 }
 
+// Discord can add files after sending the initial message, including when an
+// application completes a deferred interaction.
+func newDiscordEditAttachments(attachments []*discordgo.MessageAttachment, known map[string]bool) []*discordgo.MessageAttachment {
+	var added []*discordgo.MessageAttachment
+	seen := make(map[string]bool)
+	for _, attachment := range attachments {
+		if attachment == nil || attachment.ID == "" || known[attachment.ID] || seen[attachment.ID] {
+			continue
+		}
+		seen[attachment.ID] = true
+		added = append(added, attachment)
+	}
+	return added
+}
+
 // An explicit empty component list can trigger attachment presentation edits.
 func discordUpdateNeedsEncryption(msg *discordgo.Message) bool {
 	return msg.Components != nil || discordMessageHasNewContent(msg)

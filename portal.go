@@ -1127,7 +1127,12 @@ func (portal *Portal) handleDiscordMessageUpdateWithRefresh(user *User, msg *dis
 	puppet := portal.bridge.GetPuppetByID(msg.Author.ID)
 	intent := puppet.IntentFor(portal)
 
-	if portal.Encrypted && portal.bridge.Crypto == nil && discordUpdateNeedsEncryption(msg) {
+	known := make(map[string]bool, len(existing))
+	for _, part := range existing {
+		known[part.AttachmentID] = true
+	}
+	addedAttachments := newDiscordEditAttachments(msg.Attachments, known)
+	if portal.Encrypted && portal.bridge.Crypto == nil && (len(addedAttachments) > 0 || discordUpdateNeedsEncryption(msg)) {
 		log.Error().Msg("Cannot bridge new Discord content without room encryption")
 		return
 	}
@@ -1135,14 +1140,46 @@ func (portal *Portal) handleDiscordMessageUpdateWithRefresh(user *User, msg *dis
 	// retryable; removed or newly-spoilered old parts must not stay visible.
 	componentUpdateFailed := componentSnapshotFailed
 	var failedComponentMedia []componentMedia
-	if msg.Components != nil {
-		known := make(map[string]bool, len(existing))
-		for _, part := range existing {
-			known[part.AttachmentID] = true
+	sendMedia := func(part *ConvertedMessage) bool {
+		if part == nil || part.Content.MsgType == event.MsgNotice {
+			log.Warn().Msg("Failed to convert updated media")
+			return false
 		}
+		if existing[0].ThreadID != "" {
+			thread := portal.bridge.GetThreadByID(existing[0].ThreadID, nil)
+			if thread == nil || thread.RootMXID == "" {
+				log.Warn().Msg("Cannot map updated media to thread")
+				return false
+			}
+			part.Content.RelatesTo = &event.RelatesTo{}
+			part.Content.RelatesTo.SetThread(thread.RootMXID, thread.RootMXID)
+		}
+		puppet.addWebhookMeta(part, msg)
+		puppet.addMemberMeta(part, msg)
+		resp, err := portal.sendMatrixMessage(intent, part.Type, part.Content, part.Extra, 0)
+		if err != nil {
+			log.Err(err).Msg("Failed to send updated media")
+			return false
+		}
+		existing[0].MassInsertParts([]database.MessagePart{{AttachmentID: part.AttachmentID, MXID: resp.EventID}})
+		known[part.AttachmentID] = true
+		return true
+	}
+	spoilers := componentSpoilers(msg.Components)
+	if !componentSnapshotFailed {
+		for _, att := range addedAttachments {
+			part := portal.convertDiscordAttachment(ctx, intent, msg.ID, att)
+			if part != nil && attachmentHasComponentSpoiler(att, spoilers) {
+				part.Extra[gallerySpoilerKey] = true
+			}
+			if !sendMedia(part) {
+				componentUpdateFailed = true
+			}
+		}
+	}
+	if msg.Components != nil {
 		// Existing attachment events also need their replacement metadata updated:
 		// they do not use component-derived IDs, so hashing metadata is not enough.
-		spoilers := componentSpoilers(msg.Components)
 		if componentSnapshotFailed {
 			// The full attachment snapshot is unavailable. Only replace a known
 			// event when the explicit spoiler URL names its exact Discord ID.
@@ -1193,35 +1230,10 @@ func (portal *Portal) handleDiscordMessageUpdateWithRefresh(user *User, msg *dis
 			}
 		}
 		for _, media := range newComponentMedia(msg.Components, msg.Attachments, known) {
-			part := portal.convertComponentMedia(intent, media)
-			if part == nil || part.Content.MsgType == event.MsgNotice {
-				log.Warn().Msg("Failed to convert updated component media")
+			if !sendMedia(portal.convertComponentMedia(intent, media)) {
 				componentUpdateFailed = true
 				failedComponentMedia = append(failedComponentMedia, media)
-				continue
 			}
-			if existing[0].ThreadID != "" {
-				thread := portal.bridge.GetThreadByID(existing[0].ThreadID, nil)
-				if thread == nil || thread.RootMXID == "" {
-					log.Warn().Msg("Cannot map updated component media to thread")
-					componentUpdateFailed = true
-					failedComponentMedia = append(failedComponentMedia, media)
-					continue
-				}
-				part.Content.RelatesTo = &event.RelatesTo{}
-				part.Content.RelatesTo.SetThread(thread.RootMXID, thread.RootMXID)
-			}
-			puppet.addWebhookMeta(part, msg)
-			puppet.addMemberMeta(part, msg)
-			resp, err := portal.sendMatrixMessage(intent, part.Type, part.Content, part.Extra, 0)
-			if err != nil {
-				log.Err(err).Msg("Failed to send updated component media")
-				componentUpdateFailed = true
-				failedComponentMedia = append(failedComponentMedia, media)
-				continue
-			}
-			existing[0].MassInsertParts([]database.MessagePart{{AttachmentID: media.id, MXID: resp.EventID}})
-			known[media.id] = true
 		}
 	}
 
@@ -1232,7 +1244,7 @@ func (portal *Portal) handleDiscordMessageUpdateWithRefresh(user *User, msg *dis
 			attachmentMap[existingPart.AttachmentID] = existingPart
 		}
 	}
-	if componentSnapshotFailed {
+	if componentSnapshotFailed || msg.Attachments == nil {
 		for attachmentID := range attachmentMap {
 			if isNumber(attachmentID) {
 				delete(attachmentMap, attachmentID)
@@ -1240,7 +1252,7 @@ func (portal *Portal) handleDiscordMessageUpdateWithRefresh(user *User, msg *dis
 		}
 	}
 	for _, remainingAttachment := range msg.Attachments {
-		if _, found := attachmentMap[remainingAttachment.ID]; found {
+		if remainingAttachment != nil {
 			delete(attachmentMap, remainingAttachment.ID)
 		}
 	}
