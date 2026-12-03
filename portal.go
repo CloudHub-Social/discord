@@ -1951,6 +1951,9 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
 		return
 	}
 
+	if isLocalMatrixBotCommand(evt, content, portal.bridge.Config.Bridge.LocalMatrixBotCommands[portal.MXID.String()]) {
+		return
+	}
 	channelID := portal.Key.ChannelID
 	sess := sender.Session
 	if sess == nil && portal.RelayWebhookID == "" {

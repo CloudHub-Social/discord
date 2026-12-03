@@ -58,7 +58,9 @@ type BridgeConfig struct {
 	DiscordAttachmentGalleries  *bool `yaml:"discord_attachment_galleries"`
 	EnableWebhookAvatars        bool  `yaml:"enable_webhook_avatars"`
 	UseDiscordCDNUpload         bool  `yaml:"use_discord_cdn_upload"`
-	ForbidDMingStrangers        bool  `yaml:"forbid_dming_strangers"`
+	// Keep structured MSC4391 invocations local when they target one configured bot.
+	LocalMatrixBotCommands map[string][]string `yaml:"local_matrix_bot_commands"`
+	ForbidDMingStrangers   bool                `yaml:"forbid_dming_strangers"`
 
 	// Presence vs status. Throughout the config "presence" means the online
 	// state (online/idle/dnd/offline) and "status" means the custom status
