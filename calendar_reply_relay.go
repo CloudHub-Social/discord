@@ -43,7 +43,12 @@ func isCalendarRelayInvocation(evt *event.Event, owner id.UserID, bots []string,
 		return false
 	}
 	invocation := evt.Content.Raw["org.matrix.msc4391.command"].(map[string]any)
-	return invocation["command"] == "calendar"
+	if invocation["command"] == "calendar" {
+		return true
+	}
+	args := invocation["arguments"].(map[string]any)
+	share, _ := args["share_updated_calendar_in_discord"].(bool)
+	return invocation["command"] == "calendar-new" && share
 }
 
 func (portal *Portal) calendarRelayAccount(evt *event.Event, content *event.MessageEventContent, source id.EventID) *User {

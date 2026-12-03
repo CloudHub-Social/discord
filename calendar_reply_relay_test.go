@@ -24,6 +24,15 @@ func TestCalendarRelayInvocation(t *testing.T) {
 	require.False(t, isCalendarRelayInvocation(request, "@other:example.org", []string{bot.String()}, now))
 	require.False(t, isCalendarRelayInvocation(request, owner, []string{"@otherbot:example.org"}, now))
 	require.False(t, isCalendarRelayInvocation(request, owner, []string{bot.String()}, now.Add(6*time.Minute)))
-	request.Content.Raw["org.matrix.msc4391.command"].(map[string]any)["command"] = "calendar-new"
+	command := request.Content.Raw["org.matrix.msc4391.command"].(map[string]any)
+	command["command"] = "calendar-new"
 	require.False(t, isCalendarRelayInvocation(request, owner, []string{bot.String()}, now))
+	args := command["arguments"].(map[string]any)
+	args["share_updated_calendar_in_discord"] = false
+	require.False(t, isCalendarRelayInvocation(request, owner, []string{bot.String()}, now))
+	args["share_updated_calendar_in_discord"] = "true"
+	require.False(t, isCalendarRelayInvocation(request, owner, []string{bot.String()}, now))
+	args["share_updated_calendar_in_discord"] = true
+	require.True(t, isCalendarRelayInvocation(request, owner, []string{bot.String()}, now))
+	require.False(t, isCalendarRelayInvocation(request, "@other:example.org", []string{bot.String()}, now))
 }
