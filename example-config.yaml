@@ -175,6 +175,9 @@ bridge:
     discord_attachment_galleries: true
     # Matrix room IDs mapped to bots whose structured commands stay on Matrix.
     local_matrix_bot_commands: {}
+    # Optional linked account used for authenticated replies to its own calendar invocations.
+    matrix_calendar_relay_user: ""
+    matrix_calendar_relay_discord_id: ""
     # Bridge webhook avatars?
     enable_webhook_avatars: false
     # Should the bridge upload media to the Discord CDN directly before sending the message when using a user token,

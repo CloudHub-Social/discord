@@ -122,7 +122,7 @@ func (portal *Portal) MarkEncrypted() {
 }
 
 func (portal *Portal) ReceiveMatrixEvent(user bridge.User, evt *event.Event) {
-	if user.GetPermissionLevel() >= bridgeconfig.PermissionLevelUser || portal.RelayWebhookID != "" {
+	if user.GetPermissionLevel() >= bridgeconfig.PermissionLevelUser || portal.RelayWebhookID != "" || portal.calendarRelaySource(evt) != "" {
 		portal.matrixMessages <- portalMatrixMessage{user: user.(*User), evt: evt}
 	}
 }
@@ -1954,6 +1954,20 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
 	if isLocalMatrixBotCommand(evt, content, portal.bridge.Config.Bridge.LocalMatrixBotCommands[portal.MXID.String()]) {
 		return
 	}
+	calendarSource := portal.calendarRelaySource(evt)
+	if calendarSource != "" {
+		if portal.bridge.DB.Message.GetByMXID(portal.Key, evt.ID) != nil {
+			return
+		}
+		calendarSender := portal.calendarRelayAccount(evt, content, calendarSource)
+		if calendarSender == nil {
+			return
+		}
+		sender = calendarSender
+		content = &event.MessageEventContent{
+			MsgType: event.MsgImage, Body: calendarFilename, File: content.File, Info: content.Info,
+		}
+	}
 	channelID := portal.Key.ChannelID
 	sess := sender.Session
 	if sess == nil && portal.RelayWebhookID == "" {
@@ -2116,6 +2130,9 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
 			go portal.sendMessageMetrics(evt, err, "Error downloading media in")
 			return
 		}
+		if calendarSource != "" && (len(data) > 4_000_000 || !bytes.HasPrefix(data, calendarPNGSignature)) {
+			return
+		}
 		filename := content.Body
 		if content.FileName != "" && content.FileName != content.Body {
 			filename = content.FileName
@@ -2193,6 +2210,11 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
 			sendReq.AllowedMentions.Parse = append(sendReq.AllowedMentions.Parse, discordgo.AllowedMentionTypeEveryone)
 		}
 	}
+	if calendarSource != "" {
+		suppressEmbeds := int(discordgo.MessageFlagsSuppressEmbeds)
+		sendReq.Flags = &suppressEmbeds
+		sendReq.Content = "**EepyTeam Calendar**\nhttps://eepyteam.gauthier.id/"
+	}
 	isGallery := content.MsgType == galleryMessageType
 	if isGallery {
 		sendReq.Nonce = galleryNonce(evt.ID)
@@ -2209,6 +2231,8 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
 			go portal.sendMessageMetrics(evt, fmt.Errorf("gallery send has an unresolved earlier attempt; check Discord before retrying"), "Holding")
 			return
 		}
+	} else if calendarSource != "" {
+		sendReq.Nonce = galleryNonce(calendarSource)
 	} else {
 		sendReq.Nonce = generateNonce()
 	}
@@ -2216,7 +2240,7 @@ func (portal *Portal) handleMatrixMessage(sender *User, evt *event.Event) {
 	var err error
 	if !isWebhookSend {
 		opts := portal.RefererOptIfUser(sess, threadID)
-		if isGallery {
+		if isGallery || calendarSource != "" {
 			opts = append(opts, discordgo.WithRestRetries(0))
 		}
 		msg, err = sess.ChannelMessageSendComplex(channelID, &sendReq, opts...)
